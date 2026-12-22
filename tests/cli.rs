@@ -22,7 +22,10 @@ fn setup(test: &str) -> PathBuf {
                 (1, 1, 1, 'In the beginning God created the {word} and the earth.'),
                 (1, 1, 2, 'And the earth was without form, and void.'),
                 (1, 2, 1, 'Thus the {word} and the earth were finished.'),
-                (62, 4, 8, 'He that loveth not knoweth not God; for God is love.');"
+                (62, 4, 8, 'He that loveth not knoweth not God; for God is love.');
+             -- Upstream repeats every verse, sometimes with different spacing
+             INSERT INTO {name}_verses (book_id, chapter, verse, text)
+                SELECT book_id, chapter, verse, text || ' ' FROM {name}_verses;"
         ))
         .unwrap();
     }
@@ -131,13 +134,6 @@ fn lists_remote_translations_offline() {
 #[test]
 fn searches_databases_that_have_no_index_yet() {
     let dir = setup("search");
-    // Upstream databases contain several copies of every verse
-    let conn = Connection::open(dir.join("bible.db")).unwrap();
-    conn.execute_batch(
-        "INSERT INTO KJV_verses (book_id, chapter, verse, text)
-         SELECT book_id, chapter, verse, text FROM KJV_verses",
-    )
-    .unwrap();
 
     // The first search builds the index and the second reuses it
     for _ in 0..2 {
@@ -158,7 +154,8 @@ fn searches_databases_that_have_no_index_yet() {
         bible(&dir, &["list"]).unwrap(),
         "Available translations:\n- KJV\n- ASV\n"
     );
-    let verses: i32 = conn
+    let verses: i32 = Connection::open(dir.join("bible.db"))
+        .unwrap()
         .query_row("SELECT COUNT(*) FROM KJV_verses", [], |row| row.get(0))
         .unwrap();
     assert_eq!(verses, 8);
