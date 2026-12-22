@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 use config::get_default_translation;
 use downloader::{add_translations, get_remote_translations};
 use errors::AppError;
-use getter::{get_available_translations, get_chapter, get_verse};
+use getter::{get_available_translations, get_chapter, get_verse, search};
 
 #[derive(Parser)]
 #[command(
@@ -33,6 +33,21 @@ enum Commands {
         /// The translation to use (e.g., KJV, ASV)
         #[arg(short, long)]
         translation: Option<String>,
+    },
+
+    /// Find verses containing all of the given words
+    Search {
+        /// The words to find, quoted if there are several (e.g., "living water")
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+
+        /// The translation to search (e.g., KJV, ASV)
+        #[arg(short, long)]
+        translation: Option<String>,
+
+        /// The maximum number of verses to show
+        #[arg(short, long, default_value_t = 20)]
+        limit: u32,
     },
 
     /// Add one or more new translations by downloading them (see `bible list --remote`)
@@ -113,6 +128,34 @@ fn run() -> Result<(), AppError> {
                 for v in verses {
                     println!("{} ({})", v, translation_to_use);
                 }
+            }
+        }
+        Commands::Search {
+            text,
+            translation,
+            limit,
+        } => {
+            let translation_to_use = match translation {
+                Some(t) => t.clone(),
+                None => get_default_translation()?,
+            };
+
+            let (verses, total) = search(&translation_to_use, text, *limit)?;
+            if total == 0 {
+                return Err(AppError::NotFound(format!(
+                    "any verses matching '{}'",
+                    text
+                )));
+            }
+            for v in &verses {
+                println!("{} ({})", v, translation_to_use);
+            }
+            if verses.len() < total {
+                eprintln!(
+                    "Showing {} of {} matches. Use --limit to see more.",
+                    verses.len(),
+                    total
+                );
             }
         }
         Commands::Add { translations } => {

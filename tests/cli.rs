@@ -127,3 +127,84 @@ fn lists_remote_translations_offline() {
         "Available translations for download:\n- WEB (en): World English Bible\n"
     );
 }
+
+#[test]
+fn searches_databases_that_have_no_index_yet() {
+    let dir = setup("search");
+    // Upstream databases contain several copies of every verse
+    let conn = Connection::open(dir.join("bible.db")).unwrap();
+    conn.execute_batch(
+        "INSERT INTO KJV_verses (book_id, chapter, verse, text)
+         SELECT book_id, chapter, verse, text FROM KJV_verses",
+    )
+    .unwrap();
+
+    // The first search builds the index and the second reuses it
+    for _ in 0..2 {
+        assert_eq!(
+            bible(&dir, &["search", "LOVE god"]).unwrap(),
+            "I John 4:8 He that loveth not knoweth not God; for God is love. (KJV)\n"
+        );
+    }
+    assert_eq!(
+        bible(&dir, &["search", "heavens finished", "-t", "asv"]).unwrap(),
+        "Genesis 2:1 Thus the heavens and the earth were finished. (asv)\n"
+    );
+    let limited = bible(&dir, &["search", "earth", "--limit", "2"]).unwrap();
+    assert_eq!(limited.lines().count(), 2);
+
+    // The index isn't mistaken for a translation, and the verses are untouched
+    assert_eq!(
+        bible(&dir, &["list"]).unwrap(),
+        "Available translations:\n- KJV\n- ASV\n"
+    );
+    let verses: i32 = conn
+        .query_row("SELECT COUNT(*) FROM KJV_verses", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(verses, 8);
+}
+
+#[test]
+fn search_treats_input_as_plain_text() {
+    let dir = setup("search-input");
+    for text in [
+        "\"god\"",
+        "god\"",
+        "god!",
+        "(god",
+        "god*",
+        "^god",
+        "-god",
+        "+god",
+        "text:",
+        "god ' ;",
+        "NOT",
+        "AND",
+        "OR",
+        "NEAR(god, 2)",
+        "!!!",
+        "\"",
+        "",
+        " ",
+        "{",
+        "\\",
+        "%",
+        "--god",
+    ] {
+        match bible(&dir, &["search", text]) {
+            Ok(_) => {}
+            Err(e) => assert_eq!(
+                e,
+                format!("Error: Could not find any verses matching '{text}'.\n")
+            ),
+        }
+    }
+    assert_eq!(
+        bible(&dir, &["search", "\"God, is love!"]).unwrap(),
+        "I John 4:8 He that loveth not knoweth not God; for God is love. (KJV)\n"
+    );
+    assert_eq!(
+        bible(&dir, &["search", "god", "-t", "x\"; --"]).unwrap_err(),
+        "Error: Could not find translation 'x\"; --'.\n"
+    );
+}

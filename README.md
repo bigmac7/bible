@@ -10,6 +10,7 @@ This is simply a project for me to learn Rust, however if useful, let me know an
 *   Supports multiple translations.
 *   Set a default translation.
 *   Get a specific verse or a whole chapter.
+*   Search for verses.
 *   List available translations.
 *   Configure the default translation via a config file or an environment variable.
 
@@ -51,6 +52,23 @@ bible get <book> <chapter> [flags]
 ```bash
 bible get Genesis 1
 ```
+
+### Search
+
+```bash
+bible search <text> [flags]
+```
+
+**Example:**
+
+```bash
+bible search "living water"
+bible search light --translation ASV --limit 5
+```
+
+This finds verses containing all of the words, in any order, with the best matches first. Case and
+punctuation are ignored. The first search of a translation takes a little longer, as it adds a
+search index to your database.
 
 ### Add a new translation
 
