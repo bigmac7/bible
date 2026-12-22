@@ -6,7 +6,7 @@ mod getter;
 
 use clap::{Parser, Subcommand};
 use config::get_default_translation;
-use downloader::add_translations;
+use downloader::{add_translations, get_remote_translations};
 use errors::AppError;
 use getter::{get_available_translations, get_chapter, get_verse};
 
@@ -35,8 +35,7 @@ enum Commands {
         translation: Option<String>,
     },
 
-    /// Add one or more new translations by downloading them
-    #[command(long_about = include_str!(concat!(env!("OUT_DIR"), "/remote_translations.txt")))]
+    /// Add one or more new translations by downloading them (see `bible list --remote`)
     Add {
         /// A list of translation abbreviations to add (e.g., ASV BBE)
         #[arg(required = true)]
@@ -50,7 +49,11 @@ enum Commands {
     },
 
     /// List all available translations in the database
-    List,
+    List {
+        /// List the translations available for download instead
+        #[arg(short, long)]
+        remote: bool,
+    },
 }
 
 fn main() {
@@ -61,6 +64,18 @@ fn main() {
 }
 
 fn run() -> Result<(), AppError> {
+    let cli = Cli::parse();
+
+    // Needs neither the database nor the default translation
+    if let Commands::List { remote: true } = &cli.command {
+        let translations = get_remote_translations()?;
+        println!("Available translations for download:");
+        for t in translations {
+            println!("- {}", t);
+        }
+        return Ok(());
+    }
+
     let mut config = config::load_config()?;
     let default_translation = get_default_translation()?;
     let available_translations = get_available_translations().unwrap_or_default();
@@ -75,8 +90,6 @@ fn run() -> Result<(), AppError> {
         config::save_config(&config)?;
         println!("Default translation installed.");
     }
-
-    let cli = Cli::parse();
 
     match &cli.command {
         Commands::Get {
@@ -122,7 +135,7 @@ fn run() -> Result<(), AppError> {
                 println!("Current default translation: {}", default);
             }
         }
-        Commands::List => {
+        Commands::List { .. } => {
             println!("Available translations:");
             let translations = get_available_translations()?;
             for t in translations {

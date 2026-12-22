@@ -67,8 +67,11 @@ bible add ASV BBE
 ### List available translations
 
 ```bash
-bible list
+bible list            # translations you have downloaded
+bible list --remote   # translations you can download
 ```
+
+If the remote list can't be fetched, the last downloaded copy is shown instead.
 
 ### Configure the default translation
 
@@ -102,5 +105,5 @@ You can set the default translation in three ways:
 
 ## Available Translations
 
-A list of available translations can be found by running `bible add --help`.
+A list of available translations can be found by running `bible list --remote`.
 

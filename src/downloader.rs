@@ -6,8 +6,58 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 
-const BASE_URL: &str =
-    "https://raw.githubusercontent.com/scrollmapper/bible_databases/master/formats/sqlite/";
+const BASE_URL: &str = "https://raw.githubusercontent.com/scrollmapper/bible_databases/master";
+
+/// Fetches the list of downloadable translations, falling back to the last cached copy.
+pub fn get_remote_translations() -> Result<Vec<String>, AppError> {
+    let url = format!("{}/docs/main_readme/translation_list.md", BASE_URL);
+    let cache_path = dirs::cache_dir()
+        .ok_or_else(|| AppError::NotFound("a valid cache directory".to_string()))?
+        .join("bible-cli")
+        .join("translation_list.md");
+    refresh_translation_list(fetch_text(&url), &cache_path)
+}
+
+fn fetch_text(url: &str) -> Result<String, AppError> {
+    Ok(reqwest::blocking::get(url)?.error_for_status()?.text()?)
+}
+
+/// Caches a good response. On a failed or unusable one, uses the cache if there is one.
+fn refresh_translation_list(
+    fetched: Result<String, AppError>,
+    cache_path: &Path,
+) -> Result<Vec<String>, AppError> {
+    let error = match fetched {
+        Ok(body) => {
+            let translations = parse_translation_list(&body);
+            if !translations.is_empty() {
+                // The list is still usable if it can't be cached.
+                if let Some(dir) = cache_path.parent() {
+                    let _ = fs::create_dir_all(dir).and_then(|_| fs::write(cache_path, &body));
+                }
+                return Ok(translations);
+            }
+            AppError::NotFound("any translations in the server's response".to_string())
+        }
+        Err(e) => e,
+    };
+
+    let cached = parse_translation_list(&fs::read_to_string(cache_path).unwrap_or_default());
+    if cached.is_empty() {
+        return Err(error);
+    }
+    eprintln!("Warning: {} Showing the last downloaded list.", error);
+    Ok(cached)
+}
+
+/// Extracts "NAME (lang): description" entries from the upstream Markdown list.
+fn parse_translation_list(markdown: &str) -> Vec<String> {
+    markdown
+        .lines()
+        .filter_map(|line| line.strip_prefix("- **")?.split_once(':'))
+        .map(|(name, description)| format!("{}: {}", name.replace("**", ""), description.trim()))
+        .collect()
+}
 
 pub fn add_translations(translations: &Vec<String>) -> Result<(), AppError> {
     if translations.is_empty() {
@@ -76,7 +126,7 @@ pub fn add_translations(translations: &Vec<String>) -> Result<(), AppError> {
 }
 
 fn download_translation(translation: &str) -> Result<std::path::PathBuf, AppError> {
-    let url = format!("{}{}.db", BASE_URL, translation);
+    let url = format!("{}/formats/sqlite/{}.db", BASE_URL, translation);
     println!("Downloading {}...", url);
     let response = reqwest::blocking::get(&url)?.error_for_status()?;
 
