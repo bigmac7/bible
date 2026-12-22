@@ -188,3 +188,106 @@ fn merge_databases(main_db_path: &Path, other_db_path: &Path) -> Result<(), AppE
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    const LIST: &str = "## Available Translations (2)\n\n\
+        - **ASV (en)**: ASV: American Standard Version (1901)\n\
+        - **KJV (en)**: KJV: King James Version\n\
+        - not a translation: ignored\n";
+
+    /// A new, empty directory for one test.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bible-test-{}-{}", std::process::id(), name));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn failed_fetch() -> Result<String, AppError> {
+        Err(AppError::NotFound("the server".to_string()))
+    }
+
+    #[test]
+    fn parses_translation_list() {
+        assert_eq!(
+            parse_translation_list(LIST),
+            [
+                "ASV (en): ASV: American Standard Version (1901)",
+                "KJV (en): KJV: King James Version"
+            ]
+        );
+        assert!(parse_translation_list("<html>Log in to Wi-Fi</html>").is_empty());
+    }
+
+    #[test]
+    fn caches_good_list_and_falls_back_to_it() {
+        let dir = temp_dir("list-cache");
+        let cache = dir.join("new-dir").join("list.md");
+
+        assert_eq!(
+            refresh_translation_list(Ok(LIST.into()), &cache)
+                .unwrap()
+                .len(),
+            2
+        );
+        for bad in [failed_fetch(), Ok("<html></html>".into()), Ok("".into())] {
+            assert_eq!(refresh_translation_list(bad, &cache).unwrap().len(), 2);
+        }
+        assert_eq!(fs::read_to_string(&cache).unwrap(), LIST);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn fails_without_a_usable_cache() {
+        let dir = temp_dir("list-no-cache");
+        let cache = dir.join("list.md");
+
+        assert!(refresh_translation_list(failed_fetch(), &cache).is_err());
+        assert!(refresh_translation_list(Ok("<html></html>".into()), &cache).is_err());
+        assert!(!cache.exists());
+
+        fs::write(&cache, "corrupt").unwrap();
+        assert!(refresh_translation_list(failed_fetch(), &cache).is_err());
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn create_translation(path: &Path, name: &str) {
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE translations (translation TEXT PRIMARY KEY, title TEXT);
+                 INSERT INTO translations VALUES ('{name}', '{name} title');
+                 CREATE TABLE {name}_verses (id INTEGER PRIMARY KEY, text TEXT);
+                 INSERT INTO {name}_verses VALUES (1, '{name} one'), (2, '{name} two');"
+            ))
+            .unwrap();
+    }
+
+    #[test]
+    fn merging_keeps_existing_translations() {
+        let dir = temp_dir("merge");
+        let (main, other) = (dir.join("bible.db"), dir.join("ASV.db"));
+        create_translation(&main, "KJV");
+        create_translation(&other, "ASV");
+
+        merge_databases(&main, &other).unwrap();
+
+        let conn = Connection::open(&main).unwrap();
+        let count = |table: &str| -> i32 {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count("KJV_verses"), 2);
+        assert_eq!(count("translations"), 2);
+        assert_eq!(count("ASV_verses"), 2);
+
+        drop(conn);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

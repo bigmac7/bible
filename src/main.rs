@@ -146,3 +146,45 @@ fn run() -> Result<(), AppError> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_get(args: &[&str]) -> Option<(String, i32, Option<i32>, Option<String>)> {
+        let cli = Cli::try_parse_from(["bible", "get"].iter().chain(args)).ok()?;
+        match cli.command {
+            Commands::Get {
+                book,
+                chapter,
+                verse,
+                translation,
+            } => Some((book, chapter, verse, translation)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn parses_references() {
+        assert_eq!(
+            parse_get(&["Genesis", "1", "2"]),
+            Some(("Genesis".into(), 1, Some(2), None))
+        );
+        assert_eq!(
+            parse_get(&["Song of Solomon", "3", "-t", "ASV"]),
+            Some(("Song of Solomon".into(), 3, None, Some("ASV".into())))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_references() {
+        for args in [
+            &["Genesis"][..],
+            &["Genesis", "one"],
+            &["Genesis", "1:2"],
+            &["Genesis", "1", "2", "3"],
+        ] {
+            assert_eq!(parse_get(args), None, "{args:?}");
+        }
+    }
+}
