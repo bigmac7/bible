@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # Not ubuntu-latest, so that the binary also runs on systems with an older glibc
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-26-intel, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Check that the tag matches the Cargo.toml version
+      run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+    - name: Test
+      run: cargo test --locked --target "$TARGET"
+    - name: Build
+      run: cargo build --release --locked --target "$TARGET"
+    - name: Package
+      run: |
+        name="bible-$GITHUB_REF_NAME-$TARGET"
+        if [ "$RUNNER_OS" = Windows ]; then
+          7z a "$name.zip" README.md "./target/$TARGET/release/bible.exe"
+        else
+          tar -czf "$name.tar.gz" README.md -C "target/$TARGET/release" bible
+        fi
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ matrix.target }}
+        path: bible-*
+        if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        path: dist
+        merge-multiple: true
+    - name: Create the release
+      working-directory: dist
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        sha256sum bible-* > SHA256SUMS
+        gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes bible-* SHA256SUMS
