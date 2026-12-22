@@ -17,11 +17,11 @@ This is simply a project for me to learn Rust, however if useful, let me know an
 
 1.  Clone the repository:
     ```bash
-    git clone https://github.com/your-username/bible-cli.git
+    git clone https://github.com/bigmac7/bible.git
     ```
 2.  Build the project:
     ```bash
-    cd bible-cli
+    cd bible
     cargo build --release
     ```
 3.  The executable will be in `target/release/bible`.
