@@ -17,6 +17,8 @@ fn get_book_id(translation: &str, book: &str) -> Result<i32, AppError> {
     }
 }
 
+// Upstream databases repeat every verse several times. With MIN(rowid), SQLite takes `text` from
+// the first copy; DISTINCT isn't enough, as some copies differ in spacing.
 pub fn get_verse(
     translation: &str,
     book: &str,
@@ -27,7 +29,8 @@ pub fn get_verse(
     let book_id = get_book_id(translation, book)?;
     let table_name = format!("{}_verses", translation.to_uppercase());
     let sql = format!(
-        "SELECT text FROM {} WHERE book_id = ? AND chapter = ? AND verse = ?",
+        "SELECT text, MIN(rowid) FROM {} WHERE book_id = ? AND chapter = ? AND verse = ?
+         GROUP BY verse ORDER BY verse",
         table_name
     );
     let mut stmt = con.prepare(&sql)?;
@@ -59,7 +62,8 @@ pub fn get_chapter(translation: &str, book: &str, chapter: i32) -> Result<Vec<St
     let book_id = get_book_id(translation, book)?;
     let table_name = format!("{}_verses", translation.to_uppercase());
     let sql = format!(
-        "SELECT text FROM {} WHERE book_id = ? AND chapter = ?",
+        "SELECT text, MIN(rowid) FROM {} WHERE book_id = ? AND chapter = ?
+         GROUP BY verse ORDER BY verse",
         table_name
     );
     let mut stmt = con.prepare(&sql)?;

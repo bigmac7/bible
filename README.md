@@ -16,6 +16,12 @@ This is simply a project for me to learn Rust, however if useful, let me know an
 
 ## Installation
 
+Download a prebuilt binary for Linux, macOS or Windows from the
+[releases page](https://github.com/bigmac7/bible/releases). The Linux binary is built on
+Ubuntu 24.04 and needs OpenSSL 3.
+
+Or build it from source:
+
 1.  Clone the repository:
     ```bash
     git clone https://github.com/bigmac7/bible.git
