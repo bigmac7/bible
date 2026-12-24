@@ -6,9 +6,9 @@ mod getter;
 
 use clap::{Parser, Subcommand};
 use config::get_default_translation;
-use downloader::add_translations;
+use downloader::{add_translations, get_remote_translations};
 use errors::AppError;
-use getter::{get_available_translations, get_chapter, get_verse};
+use getter::{get_available_translations, get_chapter, get_verse, search};
 
 #[derive(Parser)]
 #[command(
@@ -35,8 +35,22 @@ enum Commands {
         translation: Option<String>,
     },
 
-    /// Add one or more new translations by downloading them
-    #[command(long_about = include_str!(concat!(env!("OUT_DIR"), "/remote_translations.txt")))]
+    /// Find verses containing all of the given words
+    Search {
+        /// The words to find, quoted if there are several (e.g., "living water")
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+
+        /// The translation to search (e.g., KJV, ASV)
+        #[arg(short, long)]
+        translation: Option<String>,
+
+        /// The maximum number of verses to show
+        #[arg(short, long, default_value_t = 20)]
+        limit: u32,
+    },
+
+    /// Add one or more new translations by downloading them (see `bible list --remote`)
     Add {
         /// A list of translation abbreviations to add (e.g., ASV BBE)
         #[arg(required = true)]
@@ -50,7 +64,11 @@ enum Commands {
     },
 
     /// List all available translations in the database
-    List,
+    List {
+        /// List the translations available for download instead
+        #[arg(short, long)]
+        remote: bool,
+    },
 }
 
 fn main() {
@@ -61,6 +79,18 @@ fn main() {
 }
 
 fn run() -> Result<(), AppError> {
+    let cli = Cli::parse();
+
+    // Needs neither the database nor the default translation
+    if let Commands::List { remote: true } = &cli.command {
+        let translations = get_remote_translations()?;
+        println!("Available translations for download:");
+        for t in translations {
+            println!("- {}", t);
+        }
+        return Ok(());
+    }
+
     let mut config = config::load_config()?;
     let default_translation = get_default_translation()?;
     let available_translations = get_available_translations().unwrap_or_default();
@@ -75,8 +105,6 @@ fn run() -> Result<(), AppError> {
         config::save_config(&config)?;
         println!("Default translation installed.");
     }
-
-    let cli = Cli::parse();
 
     match &cli.command {
         Commands::Get {
@@ -102,6 +130,34 @@ fn run() -> Result<(), AppError> {
                 }
             }
         }
+        Commands::Search {
+            text,
+            translation,
+            limit,
+        } => {
+            let translation_to_use = match translation {
+                Some(t) => t.clone(),
+                None => get_default_translation()?,
+            };
+
+            let (verses, total) = search(&translation_to_use, text, *limit)?;
+            if total == 0 {
+                return Err(AppError::NotFound(format!(
+                    "any verses matching '{}'",
+                    text
+                )));
+            }
+            for v in &verses {
+                println!("{} ({})", v, translation_to_use);
+            }
+            if verses.len() < total {
+                eprintln!(
+                    "Showing {} of {} matches. Use --limit to see more.",
+                    verses.len(),
+                    total
+                );
+            }
+        }
         Commands::Add { translations } => {
             add_translations(translations)?;
             if let Some(new_default) = translations.last() {
@@ -122,7 +178,7 @@ fn run() -> Result<(), AppError> {
                 println!("Current default translation: {}", default);
             }
         }
-        Commands::List => {
+        Commands::List { .. } => {
             println!("Available translations:");
             let translations = get_available_translations()?;
             for t in translations {
@@ -132,4 +188,46 @@ fn run() -> Result<(), AppError> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_get(args: &[&str]) -> Option<(String, i32, Option<i32>, Option<String>)> {
+        let cli = Cli::try_parse_from(["bible", "get"].iter().chain(args)).ok()?;
+        match cli.command {
+            Commands::Get {
+                book,
+                chapter,
+                verse,
+                translation,
+            } => Some((book, chapter, verse, translation)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn parses_references() {
+        assert_eq!(
+            parse_get(&["Genesis", "1", "2"]),
+            Some(("Genesis".into(), 1, Some(2), None))
+        );
+        assert_eq!(
+            parse_get(&["Song of Solomon", "3", "-t", "ASV"]),
+            Some(("Song of Solomon".into(), 3, None, Some("ASV".into())))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_references() {
+        for args in [
+            &["Genesis"][..],
+            &["Genesis", "one"],
+            &["Genesis", "1:2"],
+            &["Genesis", "1", "2", "3"],
+        ] {
+            assert_eq!(parse_get(args), None, "{args:?}");
+        }
+    }
 }
